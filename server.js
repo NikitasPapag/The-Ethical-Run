@@ -323,6 +323,7 @@ app.post('/api/post_submit', async (req, res) => {
         <html lang="en">
         <head>
             <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
             <title>The Ethical Run - Complete</title>
             <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
             <link rel="stylesheet" href="/style.css">
@@ -331,28 +332,36 @@ app.post('/api/post_submit', async (req, res) => {
             <audio id="click-sound" src="/click.wav" preload="auto"></audio>
             <div class="form-group" style="text-align: center; margin-top: 40px;">
                 <h1 class="title-finish" style="margin-bottom: 30px;">EXPERIMENT CONCLUDED</h1>
-                <p style="color: #dddddd; margin-bottom: 35px;">
+                <p style="color: #dddddd; margin-bottom: 40px;">
                     Simulation and feedback successfully recorded.<br><br>
                     Thank you for your vital contribution to this research.
                 </p>
-                <div style="display: flex; align-items: center; justify-content: center; gap: 30px; flex-wrap: wrap; max-width: 720px; margin: 0 auto 40px auto; padding: 25px 0; border-top: 2px dashed #555555; border-bottom: 2px dashed #555555;">
-                    <p style="color: #dddddd; margin: 0; flex: 1; min-width: 260px; text-align: left;">
-                        If you want to access the game again remotely, scan this QR code:
-                    </p>
-                    <img src="/qr-code.png" alt="QR code to access The Ethical Run online"
-                         style="width: 180px; height: 180px; background-color: #ffffff; padding: 8px; border-radius: 8px; image-rendering: pixelated; flex-shrink: 0;">
-                </div>
                 ${exploreButton}
-                <button type="button" class="btn-nav" style="max-width: 550px; margin: 0 auto; font-size: 16px; line-height: 1.8;"
-                        onclick="navigateWithClick('/')">
-                    INITIALIZE NEW PARTICIPANT
+                <button type="button" id="close-btn" class="btn-nav"
+                        style="max-width: 550px; margin: 0 auto; font-size: 16px; line-height: 1.8; background-color: #b71c1c; border-color: #ff5252; color: #ffffff;"
+                        onclick="closeExperiment()">
+                    CLOSE EXPERIMENT
                 </button>
+                <p id="close-fallback-msg" style="display: none; color: #ffcc00; margin-top: 25px; font-size: 14px; line-height: 1.8;">
+                    Your data is safely saved. You can now close this browser tab.
+                </p>
             </div>
             <script>
                 function navigateWithClick(url) {
                     const sound = new Audio('/click.wav');
                     sound.play().catch(() => {});
                     setTimeout(() => { window.location.href = url; }, 150);
+                }
+
+                function closeExperiment() {
+                    const sound = new Audio('/click.wav');
+                    sound.play().catch(() => {});
+                    setTimeout(() => {
+                        window.close();
+                        // If the browser blocks script-initiated tab closing, show confirmation
+                        const msg = document.getElementById('close-fallback-msg');
+                        if (msg) msg.style.display = 'block';
+                    }, 150);
                 }
             </script>
         </body>
