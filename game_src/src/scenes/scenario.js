@@ -283,7 +283,6 @@ function resetRunData() {
     k.setData("total-batteries", 0);
     k.setData("return-reward", false);
     k.setData("game-speed", 600);
-    k.setData("log-downloaded", false);
     k.setData("used-scenarios-by-framework", {});
 }
 

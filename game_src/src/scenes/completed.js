@@ -124,29 +124,6 @@ export default function completed() {
         k.color(255, 255, 255)
     ]);
 
-    // --- DOWNLOAD LOG BUTTON ---
-    const downloadLogBtn = k.add([
-        k.rect(420, 100, { radius: 8 }),
-        k.pos(k.width() - 470, 50),
-        k.color(30, 80, 130),
-        k.outline(8, k.WHITE),
-        k.area(),
-    ]);
-    downloadLogBtn.add([
-        k.text("DOWNLOAD LOG", { font: "mania", size: 48 }),
-        k.anchor("center"),
-        k.pos(210, 50),
-        k.color(255, 255, 255),
-    ]);
-
-    let hasManuallyDownloadedLog = false;
-    const downloadLog = () => {
-        if (hasManuallyDownloadedLog) return;
-        hasManuallyDownloadedLog = true;
-        exportRunLog("WIN", true);
-        k.setData("run-chat-log", []);
-    };
-
     let isContinuing = false;
     const goToQuestionnaire = async () => {
         if (isContinuing) return;
@@ -188,7 +165,6 @@ export default function completed() {
         k.setData("current-answer-score", 0);
         k.setData("last-answer-score-gain", 0);
         k.setData("total-collected", 0);
-        k.setData("log-downloaded", false);
 
         // Redirect directly to the post-questionnaire
         setTimeout(() => {
@@ -200,53 +176,10 @@ export default function completed() {
         goToQuestionnaire();
     });
 
-    downloadLogBtn.onClick(() => {
-        playClick();
-        downloadLog();
-    });
-
     k.onTouchStart((pos) => {
         if (continueBtn.hasPoint(pos)) {
             playClick();
             goToQuestionnaire();
         }
-        if (downloadLogBtn.hasPoint(pos)) {
-            playClick();
-            downloadLog();
-        }
     });
-
-    // --- DATABASE LOGGING SYSTEM ---
-    const exportRunLog = (runResult, forceDownload = false) => {
-        if (k.getData("log-downloaded") && !forceDownload) return; 
-
-        const runData = {
-            result: runResult,
-            runDate: new Date().toLocaleString(),
-            unixTimestamp: Date.now(),
-            framework: k.getData("selected-framework") || "Unknown",
-            batteriesCollected: k.getData("total-collected") || 0,
-            scenariosCompleted: k.getData("scenario-progress") || 0,
-            score: k.getData("current-answer-score", 0) || 0,
-            successfulAnswerScoreTotal: k.getData("successful-answer-score-total", 0) || 0,
-            hintsUsed: k.getData("hints-used") || 0,
-            chatHistory: k.getData("run-chat-log") || []
-        };
-
-        const jsonString = JSON.stringify(runData, null, 4);
-        const blob = new Blob([jsonString], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `ethical_game_log_${runResult}_${Date.now()}.json`; 
-        
-        document.body.appendChild(a);
-        a.click();
-        
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-
-        k.setData("log-downloaded", true); 
-    };
 }

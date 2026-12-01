@@ -140,7 +140,6 @@ export default function mainMenu() {
         playClick();
         k.setData("run-chat-log", []);
         k.setData("hints-used", 0);
-        k.setData("log-downloaded", false);
         k.setData("scenario-progress", 0); 
         k.setData("successful-answer-score-total", 0);
         k.setData("current-answer-score", 0);
