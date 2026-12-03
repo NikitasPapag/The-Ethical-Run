@@ -25,6 +25,14 @@
             }
         }
 
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                accumulateCurrentStageTime();
+            } else {
+                stageStartTime = Date.now();
+            }
+        });
+
         const PRE_SCENARIO_BANK = {
             utilitarianism: [
                 {
@@ -321,6 +329,15 @@
                     // Returning from "Explore a different ethical path" jumps straight to Stage 1 (Framework Menu)
                     if (status.hasDemographics) {
                         document.querySelectorAll('#stage-0 input').forEach(el => el.removeAttribute('required'));
+                        ['age', 'gender', 'major', 'englishProficiency', 'aiFrequency'].forEach(field => {
+                            const inputs = document.querySelectorAll(`#stage-2 input[name="${field}"]`);
+                            inputs.forEach(el => {
+                                el.removeAttribute('required');
+                                el.disabled = true;
+                            });
+                            const group = inputs[0]?.closest('.form-group');
+                            if (group) group.style.display = 'none';
+                        });
                         document.getElementById('fw-header').innerText = "CHOOSE YOUR NEXT ETHICAL PATH";
                         currentStage = 1;
                         showStage(1);
@@ -328,6 +345,10 @@
                         currentStage = 0;
                         showStage(0);
                     }
+                })
+                .catch(() => {
+                    currentStage = 0;
+                    showStage(0);
                 });
         };
 
@@ -339,7 +360,8 @@
         function showStage(stageNum) {
             document.querySelectorAll('.stage').forEach(el => el.classList.remove('active'));
             document.getElementById('stage-' + stageNum).classList.add('active');
-            stageStartTime = Date.now(); 
+            window.scrollTo(0, 0);
+            stageStartTime = Date.now();
 
             const helpBtn = document.getElementById('help-btn');
             const selectedFw = document.getElementById('selected-framework').value;
@@ -357,7 +379,7 @@
             playClick();
             const currentDiv = document.getElementById('stage-' + currentStage);
             
-            const radioNames = [...new Set([...currentDiv.querySelectorAll('input[type="radio"]')].map(r => r.name))];
+            const radioNames = [...new Set([...currentDiv.querySelectorAll('input[type="radio"][required]')].map(r => r.name))];
             let allValid = true;
             radioNames.forEach(name => {
                 if (!currentDiv.querySelector(`input[name="${name}"]:checked`)) allValid = false;
