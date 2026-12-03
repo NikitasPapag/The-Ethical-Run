@@ -9,22 +9,9 @@
     <script>
         let currentStage = 0.5;
         let stageStartTime = Date.now();
-        let isFinalRun = false;
 
         const stageTimeMs = {};
         let isSubmitting = false;
-
-        function accumulateCurrentStageTime() {
-            const now = Date.now();
-            const elapsed = Math.max(0, now - stageStartTime);
-            stageTimeMs[currentStage] = (stageTimeMs[currentStage] || 0) + elapsed;
-            stageStartTime = now;
-
-            const timeInput = document.getElementById('time_stage_' + currentStage);
-            if (timeInput) {
-                timeInput.value = (stageTimeMs[currentStage] / 1000).toFixed(2);
-            }
-        }
 
         const POST_SCENARIO_BANK = {
             utilitarianism: [
@@ -173,22 +160,22 @@
         }
 
         const CUQ_QUESTIONS = [
-            "1. The Ethical Guide's personality was realistic and engaging.",
-            "2. The Ethical Guide seemed too robotic.",
-            "3. The Ethical Guide was welcoming during initial setup.",
-            "4. The Ethical Guide seemed very unfriendly.",
-            "5. The Ethical Guide explained its scope and purpose well.",
-            "6. The Ethical Guide gave no indication as to its purpose.",
-            "7. The Ethical Guide was easy to navigate.",
-            "8. It would be easy to get confused when using The Ethical Guide.",
-            "9. The Ethical Guide understood me well.",
-            "10. The Ethical Guide failed to recognize a lot of my inputs.",
-            "11. The Ethical Guide's responses were useful, appropriate and informative.",
-            "12. The Ethical Guide's responses were irrelevant.",
-            "13. The Ethical Guide coped well with any errors or mistakes.",
-            "14. The Ethical Guide seemed unable to handle any errors.",
-            "15. The Ethical Guide was very easy to use.",
-            "16. The Ethical Guide was very complex."
+            "1. The Moral Guide's personality was realistic and engaging.",
+            "2. The Moral Guide seemed too robotic.",
+            "3. The Moral Guide was welcoming during initial setup.",
+            "4. The Moral Guide seemed very unfriendly.",
+            "5. The Moral Guide explained its scope and purpose well.",
+            "6. The Moral Guide gave no indication as to its purpose.",
+            "7. The Moral Guide was easy to navigate.",
+            "8. It would be easy to get confused when using The Moral Guide.",
+            "9. The Moral Guide understood me well.",
+            "10. The Moral Guide failed to recognize a lot of my inputs.",
+            "11. The Moral Guide's responses were useful, appropriate and informative.",
+            "12. The Moral Guide's responses were irrelevant.",
+            "13. The Moral Guide coped well with any errors or mistakes.",
+            "14. The Moral Guide seemed unable to handle any errors.",
+            "15. The Moral Guide was very easy to use.",
+            "16. The Moral Guide was very complex."
         ];
 
         function renderCUQQuestions() {
@@ -322,6 +309,24 @@
                         document.getElementById('post-briefing-text').innerHTML = 
                             `Let’s see what you think about the following scenarios, to check your understanding of the <span class="briefing-fw-highlight">${fwTitle}</span> framework.`;
                     }
+                })
+                .catch(() => {
+                    const fallbackFw = urlFramework || 'utilitarianism';
+                    document.getElementById('framework').value = fallbackFw;
+                    renderPostScenarios(fallbackFw);
+
+                    const fwNames = {
+                        utilitarianism: "UTILITARIAN ETHICS",
+                        deontological: "DEONTOLOGICAL ETHICS",
+                        virtue: "VIRTUE ETHICS"
+                    };
+                    const fwTitle = fwNames[fallbackFw] || "UTILITARIAN ETHICS";
+                    const card = document.getElementById('post-briefing-card');
+                    if (card) {
+                        card.className = `form-group briefing-card theme-${fallbackFw}`;
+                        document.getElementById('post-briefing-text').innerHTML =
+                            `Let’s see what you think about the following scenarios, to check your understanding of the <span class="briefing-fw-highlight">${fwTitle}</span> framework.`;
+                    }
                 });
         };
 
@@ -333,6 +338,7 @@
         function showStage(stageNum) {
             document.querySelectorAll('.stage').forEach(el => el.classList.remove('active'));
             document.getElementById('stage-' + stageNum).classList.add('active');
+            window.scrollTo(0, 0);
             stageStartTime = Date.now(); 
         }
 
@@ -364,6 +370,14 @@
                 timeInput.value = (stageTimeMs[currentStage] / 1000).toFixed(2);
             }
         }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                recordCurrentStageTime();
+            } else {
+                stageStartTime = Date.now();
+            }
+        });
 
         function nextStage() {
             playClick();
@@ -521,7 +535,7 @@
                         <span class="pole-right">HAPPY</span>
                     </div>
                     <input type="range" name="samValence" id="samValence" class="sam-slider" min="1" max="9" step="1" value="5" required
-                           oninput="updateSamSlider(this)" onchange="playClick()">
+                            onpointerdown="updateSamSlider(this)" oninput="updateSamSlider(this)" onchange="playClick()">
                     <div class="sam-ticks">
                         <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span>
                     </div>
@@ -541,7 +555,7 @@
                         <span class="pole-right">EXCITED</span>
                     </div>
                     <input type="range" name="samArousal" id="samArousal" class="sam-slider" min="1" max="9" step="1" value="5" required
-                           oninput="updateSamSlider(this)" onchange="playClick()">
+                            onpointerdown="updateSamSlider(this)" oninput="updateSamSlider(this)" onchange="playClick()">
                     <div class="sam-ticks">
                         <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span>
                     </div>
