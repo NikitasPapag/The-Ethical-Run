@@ -11,7 +11,15 @@ const RESULTS_DIR = path.join(__dirname, 'data', 'results');
 
 const { MongoClient } = require('mongodb');
 
+if (!fs.existsSync(RESULTS_DIR)) {
+    fs.mkdirSync(RESULTS_DIR, { recursive: true });
+}
+
 let participantsCollection = null;
+
+function isValidUserId(id) {
+    return typeof id === 'string' && /^[a-zA-Z0-9-]{4,64}$/.test(id);
+}
 
 async function initDatabase() {
     if (!process.env.MONGODB_URI) {
@@ -25,27 +33,26 @@ async function initDatabase() {
         participantsCollection = db.collection('participants');
         console.log("Connected to MongoDB Atlas!");
 
-        // Only download logs that don't exist locally OR were updated more recently in MongoDB
         const allDocs = await participantsCollection.find({}).toArray();
         let newOrUpdatedCount = 0;
 
         allDocs.forEach(doc => {
             const { _id, ...cleanData } = doc;
-            if (!cleanData.userId) return;
+            if (!isValidUserId(cleanData.userId)) return;
 
             const filePath = path.join(RESULTS_DIR, `${cleanData.userId}.json`);
             let shouldWrite = false;
 
             if (!fs.existsSync(filePath)) {
-                shouldWrite = true; // File doesn't exist locally yet
+                shouldWrite = true;
             } else if (cleanData.updatedAt) {
                 try {
                     const localData = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
                     if (!localData.updatedAt || cleanData.updatedAt > localData.updatedAt) {
-                        shouldWrite = true; // Cloud version is newer than local version
+                        shouldWrite = true;
                     }
                 } catch (e) {
-                    shouldWrite = true; // Local file was corrupted, restore from cloud
+                    shouldWrite = true;
                 }
             }
 
@@ -60,11 +67,34 @@ async function initDatabase() {
         console.error("MongoDB connection error:", err.message);
     }
 }
-initDatabase();
 
-// Helper function to save to both local disk AND MongoDB Atlas
+async function loadParticipantData(userId) {
+    const filePath = path.join(RESULTS_DIR, `${userId}.json`);
+    if (fs.existsSync(filePath)) {
+        try {
+            return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+        } catch (e) {
+            console.error(`Corrupted local file for ${userId}, falling back to MongoDB.`);
+        }
+    }
+    if (participantsCollection) {
+        try {
+            const doc = await participantsCollection.findOne({ userId });
+            if (doc) {
+                const { _id, ...cleanData } = doc;
+                fs.writeFileSync(filePath, JSON.stringify(cleanData, null, 2));
+                return cleanData;
+            }
+        } catch (err) {
+            console.error(`MongoDB read error for ${userId}:`, err.message);
+        }
+    }
+    return null;
+}
+
 async function saveParticipantData(userId, userData) {
-    userData.updatedAt = Date.now(); // Stamp exact time of latest change
+    userData.userId = userId;
+    userData.updatedAt = Date.now();
 
     const filePath = path.join(RESULTS_DIR, `${userId}.json`);
     fs.writeFileSync(filePath, JSON.stringify(userData, null, 2));
@@ -97,13 +127,13 @@ function calculateCUQScore(cuqAnswers) {
     return ((rawSum / 64) * 100).toFixed(2);
 }
 
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '5mb' }));
+app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-if (!fs.existsSync(RESULTS_DIR)) {
-    fs.mkdirSync(RESULTS_DIR, { recursive: true });
-}
+app.get('/health', (req, res) => {
+    res.status(200).json({ ok: true, dbConnected: !!participantsCollection });
+});
 
 // 1. Landing Page: Generate ID and start loop
 app.get('/', async (req, res) => {
@@ -111,10 +141,13 @@ app.get('/', async (req, res) => {
 });
 
 // 2. Status Check: Returns demographics status, completed frameworks, and active framework
-app.get('/api/status/:userId', (req, res) => {
-    const userFile = path.join(RESULTS_DIR, `${req.params.userId}.json`);
-    if (fs.existsSync(userFile)) {
-        const data = JSON.parse(fs.readFileSync(userFile));
+app.get('/api/status/:userId', async (req, res) => {
+    if (!isValidUserId(req.params.userId)) {
+        return res.json({ hasDemographics: false, completedFrameworks: [], currentFramework: null });
+    }
+
+    const data = await loadParticipantData(req.params.userId);
+    if (data) {
         const completed = [];
         if (data.runs) {
             for (const fw of ['utilitarianism', 'deontological', 'virtue']) {
@@ -123,47 +156,54 @@ app.get('/api/status/:userId', (req, res) => {
                 }
             }
         }
-        res.json({
+        return res.json({
             hasDemographics: !!data.demographics,
             completedFrameworks: completed,
             currentFramework: data.currentFramework || null
         });
-    } else {
-        res.json({ hasDemographics: false, completedFrameworks: [], currentFramework: null });
     }
+
+    res.json({ hasDemographics: false, completedFrameworks: [], currentFramework: null });
 });
 
 // 3. Submit Pre-Questionnaire
 app.post('/api/pre_submit', async (req, res) => {
-    const { 
-        userId, 
-        framework, 
-        age, 
+    const {
+        userId,
+        framework: rawFramework,
+        age,
         gender,
-        major, 
+        major,
         englishProficiency,
-        philosophyKnowledge, 
-        aiFrequency, 
-        time_consent, 
+        philosophyKnowledge,
+        aiFrequency,
+        time_consent,
         time_framework_select,
-        time_demographics, 
-        ...scenarios 
+        time_demographics,
+        ...scenarios
     } = req.body;
-    
-    const userFile = path.join(RESULTS_DIR, `${userId}.json`);
-    
-    let userData = { userId, createdAt: new Date().toISOString(), runs: {} };
-    if (fs.existsSync(userFile)) userData = JSON.parse(fs.readFileSync(userFile));
+
+    if (!isValidUserId(userId)) {
+        return res.redirect('/');
+    }
+
+    const framework = normalizeFrameworkKey(rawFramework);
+
+    const userData = (await loadParticipantData(userId)) || {
+        userId,
+        createdAt: new Date().toISOString(),
+        runs: {}
+    };
     userData.userId = userId;
 
-    // Save demographics (and their timers) once on the first run
-    if (age && major) {
-        userData.demographics = { 
-            age, 
+    // Save demographics (and their timers) once on the first run — never overwrite on Run 2/3
+    if (!userData.demographics && age && major) {
+        userData.demographics = {
+            age,
             gender,
-            major, 
+            major,
             englishProficiency,
-            philosophyKnowledge, 
+            philosophyKnowledge,
             aiFrequency,
             time_consent,
             time_demographics
@@ -180,7 +220,7 @@ app.post('/api/pre_submit', async (req, res) => {
             runOrder: Object.keys(userData.runs).length + 1
         };
     }
-    
+
     // Record the exact timestamp, framework-specific experience, and pre-scenarios
     userData.runs[framework].gameStartTimestamp = Date.now();
     userData.runs[framework].philosophyKnowledge = philosophyKnowledge;
@@ -188,7 +228,7 @@ app.post('/api/pre_submit', async (req, res) => {
     userData.runs[framework].pre = scenarios;
 
     await saveParticipantData(userId, userData);
-    
+
     res.redirect(`/game/index.html?userId=${userId}&framework=${framework}`);
 });
 
@@ -203,13 +243,11 @@ function normalizeFrameworkKey(fw) {
 // 4. Game Logs Hook
 app.post('/api/gamelogs', async (req, res) => {
     const { userId, logs } = req.body;
-    if (!userId || !logs) {
-        return res.status(400).json({ success: false, error: 'Missing userId or logs' });
+    if (!isValidUserId(userId) || !logs) {
+        return res.status(400).json({ success: false, error: 'Invalid userId or logs' });
     }
 
-    const userFile = path.join(RESULTS_DIR, `${userId}.json`);
-    let userData = { userId, runs: {} };
-    if (fs.existsSync(userFile)) userData = JSON.parse(fs.readFileSync(userFile));
+    const userData = (await loadParticipantData(userId)) || { userId, runs: {} };
 
     const framework = normalizeFrameworkKey(logs.framework || userData.currentFramework);
     userData.currentFramework = framework;
@@ -236,7 +274,7 @@ app.post('/api/gamelogs', async (req, res) => {
         }
         runEntry.gameOverRuns.push(logs);
         // Only set gameLogs if the participant hasn't already completed a winning run
-        if (!runEntry.gameLogs || runEntry.gameLogs.result !== 'COMPLETED') {
+        if (!runEntry.gameLogs || (runEntry.gameLogs.result !== 'WIN' && runEntry.gameLogs.result !== 'COMPLETED')) {
             runEntry.gameLogs = logs;
         }
     } else {
@@ -259,7 +297,7 @@ app.post('/api/post_submit', async (req, res) => {
         ...restBody
     } = req.body;
 
-    if (!userId || userId === 'undefined') {
+    if (!isValidUserId(userId)) {
         return res.redirect('/');
     }
 
@@ -276,17 +314,8 @@ app.post('/api/post_submit', async (req, res) => {
 
     const cuqScore = calculateCUQScore(cuqAnswers);
 
-    const userFile = path.join(RESULTS_DIR, `${userId}.json`);
-    let userData = { runs: {} };
-    if (fs.existsSync(userFile)) userData = JSON.parse(fs.readFileSync(userFile));
-
-    const framework = bodyFw || userData.currentFramework;
-
-    if (!userData.runs) userData.runs = {};
-    if (framework) {
-        if (!userData.runs[framework]) userData.runs[framework] = {};
-        userData.runs[framework].post = scenarioAnswers;
-    }
+    const userData = (await loadParticipantData(userId)) || { userId, runs: {} };
+    const framework = normalizeFrameworkKey(bodyFw || userData.currentFramework);
 
     const feedbackData = {
         samValence: samValence ? Number(samValence) : null,
@@ -297,7 +326,11 @@ app.post('/api/post_submit', async (req, res) => {
         time_cuq_feedback
     };
 
-    if (framework && userData.runs[framework]) {
+    if (!userData.runs) userData.runs = {};
+    if (framework) {
+        if (!userData.runs[framework]) userData.runs[framework] = {};
+        userData.runs[framework].post = scenarioAnswers;
+        userData.runs[framework].postSubmitTimestamp = Date.now();
         userData.runs[framework].feedback = feedbackData;
     }
 
@@ -540,15 +573,19 @@ app.get('/api/admin/export-csv', (req, res) => {
                 const postScore = postAns.filter(a => a === expected).length;
                 const learningGain = (r.pre && r.post) ? (postScore - preScore) : "";
 
-                const preTimeTotal = [
-                    pre.time_pre_scenario_1, pre.time_pre_scenario_2,
-                    pre.time_pre_scenario_3, pre.time_pre_scenario_4
-                ].reduce((acc, v) => acc + (parseFloat(v) || 0), 0).toFixed(2);
+                const preTimeTotal = r.pre
+                    ? [
+                        pre.time_pre_scenario_1, pre.time_pre_scenario_2,
+                        pre.time_pre_scenario_3, pre.time_pre_scenario_4
+                    ].reduce((acc, v) => acc + (parseFloat(v) || 0), 0).toFixed(2)
+                    : "";
 
-                const postTimeTotal = [
-                    post.time_post_scenario_1, post.time_post_scenario_2,
-                    post.time_post_scenario_3, post.time_post_scenario_4
-                ].reduce((acc, v) => acc + (parseFloat(v) || 0), 0).toFixed(2);
+                const postTimeTotal = r.post
+                    ? [
+                        post.time_post_scenario_1, post.time_post_scenario_2,
+                        post.time_post_scenario_3, post.time_post_scenario_4
+                    ].reduce((acc, v) => acc + (parseFloat(v) || 0), 0).toFixed(2)
+                    : "";
 
                 const hasPreHelpTracking = pre.help_clicks_pre_scenario_1 !== undefined;
                 const preHelpTotal = hasPreHelpTracking
@@ -565,6 +602,21 @@ app.get('/api/admin/export-csv', (req, res) => {
                         : "";
 
                 const abortCount = Array.isArray(r.abortedRuns) ? r.abortedRuns.length : (r.abortCount || 0);
+
+                // Count real player argument turns (prefer completedScenarios so cleared chatHistory still counts)
+                const chatSource = Array.isArray(r.completedScenarios) && r.completedScenarios.length > 0
+                    ? r.completedScenarios.flatMap(sc => Array.isArray(sc.scenarioChat) ? sc.scenarioChat : [])
+                    : (Array.isArray(game.chatHistory) ? game.chatHistory : []);
+                const playerTurns = chatSource.length > 0
+                    ? chatSource.filter(
+                        m => m && typeof m === 'object'
+                            && m.sender === 'Player'
+                            && !String(m.message || '').startsWith('[PAID_HINT_REDEEMED]')
+                    ).length
+                    : "";
+
+                const scenariosCompletedVal = game.scenariosCompleted
+                    ?? (Array.isArray(r.completedScenarios) ? r.completedScenarios.length : "");
 
                 const row = [
                     u.userId || file.replace('.json', ''),
@@ -590,12 +642,12 @@ app.get('/api/admin/export-csv', (req, res) => {
                     r.runOrder ?? "",
                     game.result || (abortCount > 0 ? "ABORTED" : (r.gameLogs ? "UNKNOWN" : "NOT_STARTED")),
                     abortCount,
-                    game.scenariosCompleted ?? "",
+                    scenariosCompletedVal,
                     gameDurationSec,
                     game.batteriesCollected ?? game.totalCollected ?? "",
                     game.score ?? game.successfulAnswerScoreTotal ?? "",
                     game.hintsUsed ?? "",
-                    Array.isArray(game.chatHistory) ? game.chatHistory.length : (Array.isArray(game.chatLog) ? game.chatLog.length : ""),
+                    playerTurns,
                     fb.samValence ?? "",
                     fb.samArousal ?? "",
                     fb.cuqScore ?? "",
@@ -621,7 +673,7 @@ app.get('/api/admin/export-csv', (req, res) => {
                     pre.help_clicks_pre_scenario_4 ?? "",
                     preHelpTotal
                 ].map(val => `"${String(val).replace(/"/g, '""')}"`);
-                
+
                 rows.push(row.join(","));
             });
         } catch (err) {
@@ -634,6 +686,8 @@ app.get('/api/admin/export-csv', (req, res) => {
     res.send(rows.join("\n"));
 });
 
-app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
+initDatabase().then(() => {
+    app.listen(PORT, () => {
+        console.log(`Server running on port ${PORT}`);
+    });
 });
